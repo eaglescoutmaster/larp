@@ -317,6 +317,54 @@ mod ui_pool_tests {
     use super::{SETTINGS_CAVE, settings_cave_bytes, ui_pool_bytes_for, ui_pool_bytes_for_layout};
 
     #[test]
+    fn every_native_output_choice_gets_a_whole_pool_and_cave() {
+        use larp_game::settings::{SETTINGS, Target, size_of};
+        let res = SETTINGS
+            .iter()
+            .find(|s| matches!(s.target, Target::OutputSize { .. }))
+            .unwrap();
+        let surface =
+            |(w, h): (u32, u32)| u64::from(w.div_ceil(128)) * u64::from(h.div_ceil(128)) * 65_536;
+        let native: Vec<_> = res
+            .choices
+            .iter()
+            .map(|c| size_of(c.value))
+            .filter(|&s| crate::run::takes_native_output(s))
+            .collect();
+        assert!(!native.is_empty());
+        for output in native {
+            // The stock legacy UI, and on outputs wider than 16:9 every
+            // virtual-HUD stage `run` and `hud_virtual` can size the pool for:
+            // the layout function's own result for both layouts across the
+            // HUD scale range.
+            let mut layouts = vec![(3840, 2160)];
+            if u64::from(output.0) * 9 > u64::from(output.1) * 16 {
+                for edges in [false, true] {
+                    for scale in [0.5, 0.75, 1.0, 1.25, 1.5] {
+                        layouts.push(
+                            larp_gpu::hud_layout::virtual_size(output, edges, scale)
+                                .expect("listed outputs have a virtual HUD stage"),
+                        );
+                    }
+                }
+            }
+            for legacy in layouts {
+                let pool = ui_pool_bytes_for_layout(legacy, output);
+                let need = surface(legacy) * 2 + surface(output) * 2;
+                assert!(
+                    u64::from(pool) >= need,
+                    "{output:?} {legacy:?}: pool {pool} < {need}"
+                );
+                assert_eq!(pool % (2 << 20), 0, "{output:?} {legacy:?}");
+                assert!(
+                    settings_cave_bytes(0x1_4000_0000, output, legacy, None).is_ok(),
+                    "{output:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn settings_copy_reads_the_shared_hud_size() {
         let base = 0x1_4000_0000usize;
         let stage = base + 0x0800_0000;

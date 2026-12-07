@@ -1252,6 +1252,38 @@ mod tests {
     }
 
     #[test]
+    fn output_size_rejects_sizes_not_in_the_list() {
+        // Only listed sizes reach the native output patch: an arbitrary
+        // wide, tall, portrait or zero size is refused at the parser.
+        let res = SETTINGS
+            .iter()
+            .find(|s| matches!(s.target, Target::OutputSize { .. }))
+            .expect("resolution setting exists");
+        for raw in [
+            "3841x2160",
+            // Over the indirect clamp's group capacity at a native render size.
+            "7680x2160",
+            "5120x2160",
+            "3840x2400",
+            "7000x1000",
+            "65535x1",
+            "1920x1201",
+            "1080x1920",
+            "2160x3840",
+            "3840x0",
+            "0x2160",
+            "0x0",
+            "x",
+            "5120x",
+        ] {
+            assert_eq!(parse(res, raw), None, "{raw}");
+        }
+        for listed in ["5120x1440", "2560x1080", "1920x1200", "2560x1600"] {
+            assert!(parse(res, listed).flatten().is_some(), "{listed}");
+        }
+    }
+
+    #[test]
     fn legacy_ui_size_only_uses_active_virtual_hud() {
         assert_eq!(legacy_ui_size(None), (3840, 2160));
         assert_eq!(legacy_ui_size(Some((5160, 2160))), (5160, 2160));
