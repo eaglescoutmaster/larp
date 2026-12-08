@@ -181,8 +181,7 @@ mod tests {
     /// cmd keeps the space in `set LARP_EXPERIMENTAL_VIRTUAL_HUD=1 && larp ...`.
     #[test]
     fn the_virtual_hud_switch_ignores_surrounding_whitespace() {
-        for on in ["1", "1 ", " 1", "1
-"] {
+        for on in ["1", "1 ", " 1", "1\r\n"] {
             assert!(virtual_hud_said(Some(on)), "{on:?} turns it on");
         }
         for off in ["0", "", " ", "10", "on"] {
