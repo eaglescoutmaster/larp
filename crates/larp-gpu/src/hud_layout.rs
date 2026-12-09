@@ -50,7 +50,12 @@ fn virtual_hud_said(value: Option<&str>) -> bool {
 /// Whether the experimental virtual HUD applies to `output`: the switch is
 /// on and the output is wider than 16:9.
 pub fn virtual_hud_enabled(output: (u32, u32)) -> bool {
-    virtual_hud() && wider_than_16_9(output)
+    virtual_hud_applies(virtual_hud(), output)
+}
+
+/// [`virtual_hud_enabled`] with the switch given: only outputs wider than 16:9.
+pub fn virtual_hud_applies(switch_on: bool, output: (u32, u32)) -> bool {
+    switch_on && wider_than_16_9(output)
 }
 
 fn wider_than_16_9(output: (u32, u32)) -> bool {
@@ -58,12 +63,11 @@ fn wider_than_16_9(output: (u32, u32)) -> bool {
 }
 
 /// The rows `(top, height)` the title's 16:9 HUD plane is shown in on a
-/// native output taller than 16:9 (planes.rs letterboxes it there unless a
-/// minimap layout is active); `None` when it fills the output.
+/// native output taller than 16:9; `None` when it fills the output. The
+/// same rows either way: planes.rs letterboxes the plane, or, with a
+/// minimap layout active, [`viewport_for`] places the title's full-screen
+/// HUD draws in them.
 pub fn hud_plane_rows(output: (u32, u32)) -> Option<(f32, f32)> {
-    if active() {
-        return None;
-    }
     letterbox_rows(output)
 }
 
@@ -188,6 +192,36 @@ mod tests {
             assert!(!virtual_hud_said(Some(off)), "{off:?} leaves it off");
         }
         assert!(!virtual_hud_said(None));
+    }
+
+    #[test]
+    fn the_cursor_rows_match_the_hud_viewport_in_every_layout_on_16_10() {
+        let full = D3D12_VIEWPORT {
+            TopLeftX: 0.0,
+            TopLeftY: 0.0,
+            Width: 3840.0,
+            Height: 2160.0,
+            MinDepth: 0.0,
+            MaxDepth: 1.0,
+        };
+        for output in [(1920, 1200), (2560, 1600), (2880, 1800)] {
+            let (top, shown) = letterbox_rows(output).expect("16:10 is letterboxed");
+            for edges in [false, true] {
+                for scale in [0.5, 1.0, 1.5] {
+                    // The full-screen (not minimap) HUD draws with a layout active.
+                    let vp = viewport_for(full, output, false, edges, scale).expect("a viewport");
+                    let to_rows = output.1 as f32 / 2160.0;
+                    assert!(
+                        (vp.TopLeftY * to_rows - top).abs() < 0.01,
+                        "{output:?} {edges} {scale}: top"
+                    );
+                    assert!(
+                        (vp.Height * to_rows - shown).abs() < 0.01,
+                        "{output:?} {edges} {scale}: height"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

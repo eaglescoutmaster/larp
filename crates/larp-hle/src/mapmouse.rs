@@ -809,8 +809,14 @@ fn client_norm(hwnd: HWND, x: i32, y: i32) -> Option<[f32; 2]> {
     let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
     let rows = larp_core::NATIVE_OUTPUT
         .get()
-        .and_then(|&output| Some((larp_gpu::hud_layout::hud_plane_rows(output)?, output.1)));
+        .and_then(|&output| letterbox_for(output));
     (w > 0 && h > 0).then(|| plane_norm(x, y, w, h, rows))
+}
+
+/// What [`client_norm`] letterboxes the cursor into on `output`: the HUD
+/// plane's rows on an output taller than 16:9, else `None`.
+fn letterbox_for(output: (u32, u32)) -> Option<((f32, f32), u32)> {
+    Some((larp_gpu::hud_layout::hud_plane_rows(output)?, output.1))
 }
 
 /// The cursor's place on the title's 16:9 HUD plane: the whole client, or on
@@ -1149,6 +1155,52 @@ pub unsafe fn install(base: usize) {
 
 #[cfg(test)]
 mod tests {
+    /// 16:10 outputs map the cursor through the letterbox in `client_norm`
+    /// (every map mouse message); the virtual-HUD hover hook is for outputs
+    /// wider than 16:9 only. No output gets both, every 16:10 one gets the
+    /// letterbox, whatever the HUD switch.
+    #[test]
+    fn each_native_output_maps_the_map_cursor_one_way() {
+        use super::letterbox_for;
+        use larp_gpu::hud_layout::virtual_hud_applies;
+        for switch_on in [false, true] {
+            for taller in [(1920, 1200), (2560, 1600), (2880, 1800)] {
+                assert!(letterbox_for(taller).is_some(), "{taller:?}");
+                assert!(!virtual_hud_applies(switch_on, taller), "{taller:?}");
+            }
+            for wider in [(2560, 1080), (3440, 1440), (3840, 1600), (5120, 1440)] {
+                assert_eq!(letterbox_for(wider), None, "{wider:?}");
+                assert_eq!(
+                    virtual_hud_applies(switch_on, wider),
+                    switch_on,
+                    "{wider:?}"
+                );
+            }
+            for stock in [(1920, 1080), (2560, 1440), (3840, 2160)] {
+                assert_eq!(letterbox_for(stock), None, "{stock:?}");
+                assert!(!virtual_hud_applies(switch_on, stock), "{stock:?}");
+            }
+        }
+    }
+
+    /// The production rows on 1920x1200: the plane's top, centre and bottom
+    /// edges, and the bars above and below it.
+    #[test]
+    fn a_1920x1200_cursor_reaches_the_plane_edges_through_the_letterbox() {
+        use super::{letterbox_for, plane_norm};
+        let rows = letterbox_for((1920, 1200));
+        assert_eq!(plane_norm(0, 60, 1920, 1200, rows), [0.0, 0.0]);
+        assert_eq!(plane_norm(960, 600, 1920, 1200, rows), [0.5, 0.5]);
+        assert_eq!(plane_norm(1920, 1140, 1920, 1200, rows), [1.0, 1.0]);
+        assert_eq!(plane_norm(0, 30, 1920, 1200, rows)[1], 0.0, "top bar");
+        assert_eq!(plane_norm(0, 1170, 1920, 1200, rows)[1], 1.0, "bottom bar");
+        assert_eq!(
+            plane_norm(480, 30, 960, 600, rows),
+            [0.5, 0.0],
+            "half-size window"
+        );
+    }
+
     #[test]
     fn the_map_cursor_follows_the_letterboxed_hud_plane_on_16_10() {
         use super::plane_norm;
